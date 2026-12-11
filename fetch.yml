@@ -1,0 +1,38 @@
+name: fetch
+
+# The Barcelona open-data portal returns 403 to GitHub-hosted runners, so this workflow has no
+# schedule any more: the Barcelona feed is collected on a home machine (see windows/). Kept for
+# manual runs only, in case the portal's policy changes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-commits
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch and diff
+        run: python scripts/fetch_endolla.py
+      - name: Commit data
+        if: always()
+        run: |
+          git config user.name "endolla-watch bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -m "data: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git pull --rebase --autostash || true
+          git push

@@ -23,6 +23,29 @@ python scripts/fetch_endolla.py        # 抓一次
 python scripts/analyze.py              # 出报告到 reports/
 ```
 
+## 在自己的电脑上跑（Windows）
+
+数据门户封了 GitHub Actions 所在的云服务器 IP 段（nginx 403），所以抓取要在有普通 IP 的机器上跑。Windows 上：
+
+1. 装好 Python 3（python.org 下载，安装时勾 "Add python.exe to PATH"）。
+2. 双击 `windows\install_task.bat`：它装依赖、注册一个每 10 分钟运行一次的计划任务 `EndollaWatch`、并立刻抓一次。
+3. 之后不用管；`data\run.log` 每次运行追加一行，`data\changes\` 里按天累积。
+4. 想看周报：双击 `windows\run_analysis.bat`，结果在 `reports\`。
+5. 不想跑了：双击 `windows\uninstall_task.bat`。
+
+电脑睡眠或关机时不会抓，日志里的时间间隔会有洞；分析按真实 `fetched_at` 算，不假设等间隔。
+
+## 葡萄牙全国（MOBI.E NAP，跑在 GitHub Actions 上）
+
+葡萄牙的国家接入点以 DATEX II v3 公开全国充电点的实时状态和运营商计价，不需要 key，也不封 GitHub 的 IP：
+
+- 状态：`https://pgm.mobie.pt/integration/nap/evActualStatus`（约 38 MB，每 5 分钟左右重新发布；2026-12-11 实测 8,990 站 / 19,980 点）
+- 静态：`https://pgm.mobie.pt/integration/nap/evChargingInfra`（约 180 MB，每月解析一次成 `data/pt/info/YYYY-MM.csv.gz`）
+
+`fetch_mobie.yml` 每 5 分钟运行 `scripts/fetch_mobie.py`，结果写到 `data/pt/`：`state/latest.json` 当前状态，`changes/YYYY-MM-DD/HH.csv` 每小时一个变化文件（短行、纯文本，git 增量压缩友好），`snapshots/` 每天一份压缩状态，`fetch_log.csv` 每次运行一行（含各状态数量和发布时间）。状态词表是 DATEX II 的：available / charging / reserved / outOfOrder / inoperative / unknown / blocked / planned。注意这份数据**没有逐点的状态变化时间**，时间分辨率等于抓取间隔。
+
+仓库体积：全国每 5 分钟约一两千行变化，纯文本一天二三十 MB，git 压缩后远小于此；每季度把 `data/pt/changes/` 打包传 Zenodo 后可以从仓库里清掉旧月份。
+
 ## 仓库里有什么
 
 ```
@@ -35,7 +58,8 @@ data/
 reports/                   analyze.py 的输出
 seed/                      2026-12-10 17:52 和 2026-12-11 00:27 两份手工快照（已导入）
 scripts/
-  fetch_endolla.py         抓取 + diff
+  fetch_endolla.py         巴塞罗那抓取 + diff
+  fetch_mobie.py           葡萄牙 NAP 抓取 + diff
   analyze.py               周报：故障区间、日汇总、整站事件、僵尸桩、共用功率假象、使用量代理
   import_snapshot.py       把紧凑快照当作一次抓取导入（只在建库时用过）
 ```
