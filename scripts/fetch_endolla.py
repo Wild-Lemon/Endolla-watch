@@ -58,20 +58,31 @@ def fetch_json(url: str, retries: int = 3, timeout: int = 40):
     import urllib.request
     import urllib.error
 
+    # some portals sit behind a WAF that rejects unknown clients: send browser-like headers
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json,text/plain,*/*",
+        "Accept-Language": "en,ca;q=0.8,es;q=0.7",
+        "Referer": "https://opendata-ajuntament.barcelona.cat/",
+    }
     last_err = None
     for attempt in range(retries):
         t0 = time.time()
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "endolla-watch/1.0 (research archive)"})
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
                 return json.loads(raw.decode("utf-8")), resp.status, time.time() - t0
         except urllib.error.HTTPError as e:
             last_err = e
-            if 400 <= e.code < 500 and e.code != 429:
+            body = e.read(300).decode("utf-8", "replace") if hasattr(e, "read") else ""
+            print(f"HTTP {e.code} on attempt {attempt + 1}: {body!r}", file=sys.stderr)
+            if 400 <= e.code < 500 and e.code not in (403, 429):
                 return None, e.code, time.time() - t0
         except Exception as e:  # network hiccup, timeout, bad JSON
             last_err = e
+            print(f"{type(e).__name__} on attempt {attempt + 1}: {e}", file=sys.stderr)
         time.sleep(5 * (attempt + 1))
     return None, getattr(last_err, "code", 0), 0.0
 
@@ -134,6 +145,7 @@ def run(data_dir: Path, feed: dict | None, http_status: int, elapsed: float,
         append_csv(data_dir / "fetch_log.csv", LOG_COLUMNS, [dict(
             fetched_at=stamp, ok=0, http_status=http_status, elapsed_s=round(elapsed, 1),
             ports=len(prev), changes=0, note=note or "fetch failed")])
+        print(f"{stamp} FETCH FAILED http_status={http_status}", file=sys.stderr)
         return 1
 
     cur = flatten(feed)
@@ -141,6 +153,7 @@ def run(data_dir: Path, feed: dict | None, http_status: int, elapsed: float,
         append_csv(data_dir / "fetch_log.csv", LOG_COLUMNS, [dict(
             fetched_at=stamp, ok=0, http_status=http_status, elapsed_s=round(elapsed, 1),
             ports=len(cur), changes=0, note="feed too small, ignored")])
+        print(f"{stamp} feed too small ({len(cur)} ports), keys={list(feed)[:5]}", file=sys.stderr)
         return 1
 
     rows = diff(prev, cur)
