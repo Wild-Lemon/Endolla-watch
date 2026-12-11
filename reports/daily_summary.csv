@@ -1,0 +1,3 @@
+day,runs,failed_runs,ports,abnormal_mean,abnormal_min,abnormal_max,out_of_order_mean,unavailable_mean,in_use_mean,in_use_max,changes
+2026-12-10,1,0.0,1420,179.0,179,179,111.0,62.0,242.0,242,1420
+2026-12-11,1,0.0,1420,178.0,178,178,114.0,59.0,271.0,271,428
