@@ -1,0 +1,59 @@
+name: fetch-eredes
+
+# Saves the E-REDES list of scheduled supply interruptions once a day.
+# The portal shows only current and future interruptions (about six weeks ahead),
+# so a missed run rarely loses anything; three time slots a day are for redundancy.
+# The large rolling data sets are archived on a local PC, not here.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+    - cron: "17 13 * * *"
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Deliberately NOT the same group as fetch-mobie: a shared group lets a waiting run
+# be cancelled by a newer one. Push races are handled by the retry loop below.
+concurrency:
+  group: eredes-commits
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Archive scheduled interruptions
+        run: python scripts/fetch_eredes.py --only outages --data-dir data/eredes
+
+      - name: Commit data
+        if: always()
+        run: |
+          git config user.name "endolla-watch bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/eredes
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "eredes: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for i in 1 2 3 4 5; do
+            if git pull --rebase --autostash && git push; then
+              exit 0
+            fi
+            echo "push attempt $i failed, retrying"
+            sleep $((i * 7))
+          done
+          echo "could not push after 5 attempts"
+          exit 1
